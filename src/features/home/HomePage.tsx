@@ -54,7 +54,9 @@ export async function HomePage() {
   ])
 
   return (
-    <div className={cx(s.root, fontVariables)}>
+    // data-sheet-root: where phone bottom sheets portal to, so they keep the
+    // page's tokens, fonts and resets (see music/components/GenreFlow).
+    <div className={cx(s.root, fontVariables)} data-sheet-root="">
       <SiteNav />
       <CommandPalette />
       <ScrollSpy />

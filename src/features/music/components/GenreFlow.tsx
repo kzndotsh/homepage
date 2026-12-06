@@ -1,6 +1,7 @@
 'use client'
 
 import { useEffect, useId, useRef, useState } from 'react'
+import { createPortal } from 'react-dom'
 
 import { cx } from '@/lib/cx'
 
@@ -8,12 +9,16 @@ import s from '../music.module.css'
 
 const LINE = 25
 const LINES = 2
+// Matches the bottom-sheet breakpoint in music.module.css.
+const SHEET = '(max-width: 560px)'
 
 /**
  * Genre line clamped to two lines. Genres that do not fit show in a card on
  * hover (mouse), or on tap/focus (touch and keyboard); a bottom sheet on phones.
  * The "+N" sits at the end of the second line, in room the list always leaves
- * free, so showing it never adds a line.
+ * free, so showing it never adds a line. On a phone the sheet is portaled to
+ * the page root: the cards sit in a masked scroll row there, which would clip a
+ * fixed sheet to the row and trap it under later sections.
  */
 export function GenreFlow({
   genres,
@@ -51,6 +56,21 @@ export function GenreFlow({
   const [open, setOpen] = useState(false)
   const timer = useRef<ReturnType<typeof setTimeout> | null>(null)
   const panelId = useId()
+  // Where the phone sheet portals to; null on a wider screen.
+  const [sheet, setSheet] = useState<Element | null>(null)
+
+  useEffect(() => {
+    const mq = matchMedia(SHEET)
+    const sync = () =>
+      setSheet(
+        mq.matches
+          ? (ul.current?.closest('[data-sheet-root]') ?? document.body)
+          : null,
+      )
+    sync()
+    mq.addEventListener('change', sync)
+    return () => mq.removeEventListener('change', sync)
+  }, [])
 
   const cancelClose = () => {
     if (timer.current) clearTimeout(timer.current)
@@ -61,6 +81,42 @@ export function GenreFlow({
       if (timer.current) clearTimeout(timer.current)
     },
     [],
+  )
+
+  const popup = (
+    <>
+      <div
+        className={s.sheetBackdrop}
+        data-open={open ? '' : undefined}
+        onClick={() => setOpen(false)}
+        aria-hidden="true"
+      />
+      <div
+        id={panelId}
+        className={s.morePanel}
+        data-open={open ? '' : undefined}
+        role="region"
+        aria-label={`More ${name} genres`}
+      >
+        <div className={s.morePanelHead}>
+          <span>More in {name}</span>
+          <button
+            type="button"
+            className={s.morePanelClose}
+            onClick={() => setOpen(false)}
+          >
+            Close
+          </button>
+        </div>
+        <div className={s.genresClip}>
+          <ul className={s.genres}>
+            {rest.map((g) => (
+              <li key={g}>{g}</li>
+            ))}
+          </ul>
+        </div>
+      </div>
+    </>
   )
 
   return (
@@ -101,6 +157,8 @@ export function GenreFlow({
             aria-label={`${rest.length} more ${name} genres`}
             onClick={() => setOpen((o) => !o)}
             onBlur={(e) => {
+              // The sheet closes from its backdrop, Close or Escape instead.
+              if (sheet) return
               if (!e.currentTarget.parentElement?.contains(e.relatedTarget)) {
                 setOpen(false)
               }
@@ -108,37 +166,7 @@ export function GenreFlow({
           >
             +{rest.length}
           </button>
-          <div
-            className={s.sheetBackdrop}
-            data-open={open ? '' : undefined}
-            onClick={() => setOpen(false)}
-            aria-hidden="true"
-          />
-          <div
-            id={panelId}
-            className={s.morePanel}
-            data-open={open ? '' : undefined}
-            role="region"
-            aria-label={`More ${name} genres`}
-          >
-            <div className={s.morePanelHead}>
-              <span>More in {name}</span>
-              <button
-                type="button"
-                className={s.morePanelClose}
-                onClick={() => setOpen(false)}
-              >
-                Close
-              </button>
-            </div>
-            <div className={s.genresClip}>
-              <ul className={s.genres}>
-                {rest.map((g) => (
-                  <li key={g}>{g}</li>
-                ))}
-              </ul>
-            </div>
-          </div>
+          {sheet ? createPortal(popup, sheet) : popup}
         </div>
       )}
     </div>
