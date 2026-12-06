@@ -36,6 +36,10 @@ const PLACEHOLDER_IMAGE = '2a96cbd8b46e442fc41c2b86b821562f'
 
 // ---------- http ----------
 
+// Last.fm error codes worth a retry: operation failed, service offline,
+// temporarily unavailable, rate limited. Any other code is permanent.
+const TRANSIENT = new Set([8, 11, 16, 29])
+
 async function lfm<T>(
   method: string,
   params: Record<string, string>,
@@ -54,10 +58,19 @@ async function lfm<T>(
       const res = await fetch(`https://ws.audioscrobbler.com/2.0/?${qs}`, {
         signal: AbortSignal.timeout(8000),
       })
-      if (!res.ok) throw new Error(`lastfm ${method} ${res.status}`)
-      const body = await readJson<T & { error?: number }>(res)
-      if (body.error) throw new Error(`lastfm ${method} error ${body.error}`)
-      return body
+      // Last.fm puts its error code in the body, on a 403 as well as a 200.
+      const body = await readJson<T & { error?: number; message?: string }>(
+        res,
+      ).catch(() => null)
+      const code = body?.error
+      if (body && res.ok && !code) return body
+      lastErr = new Error(
+        code
+          ? `lastfm ${method} error ${code}: ${body?.message ?? ''}`
+          : `lastfm ${method} ${res.status}`,
+      )
+      // A bad key or a lapsed Pro subscription (error 33) fails the same way twice.
+      if (code && !TRANSIENT.has(code)) break
     } catch (error) {
       lastErr = error
     }
@@ -522,7 +535,13 @@ export async function computeGenres(known: TagStore): Promise<{
 } | null> {
   const key = process.env.LASTFM_TOKEN
   if (!key) return null
-  const lists = await mapLimit(PERIODS, 3, async (p) => topArtistsFor(p, key))
+  let lists: { name: string; plays: number }[][]
+  try {
+    lists = await mapLimit(PERIODS, 3, async (p) => topArtistsFor(p, key))
+  } catch (error) {
+    console.error('[lastfm] genres failed:', error)
+    return null
+  }
 
   const played = new Map<string, { name: string; plays: number }>()
   for (const a of lists.flat()) {
